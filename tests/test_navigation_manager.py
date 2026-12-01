@@ -243,6 +243,36 @@ class TestNavigationManager(unittest.IsolatedAsyncioTestCase):
 
         self.offboard.set_position_ned.assert_awaited_once()
 
+    async def test_navigation_stops_when_cancellation_requested(self):
+        waypoint = triangular_mission.waypoints[0]
+
+        async def telemetry_stream():
+            while True:
+                yield self.create_telemetry_state(
+                    north=0.0,
+                    east=0.0,
+                    down=0.0,
+                )
+                await asyncio.sleep(0.02)
+
+        self.telemetry.subscribe_position_velocity_ned = (
+            telemetry_stream
+        )
+
+        navigation_task = asyncio.create_task(
+            self.manager.navigate_to_waypoint(waypoint)
+        )
+
+        await asyncio.sleep(0.05)
+        self.manager._cancellation_event.set()
+
+        await asyncio.wait_for(
+            navigation_task,
+            timeout=0.5,
+        )
+
+        self.offboard.set_position_ned.assert_awaited_once()
+
     # -----------------------------------------------
     # Mission execution tests
     # -----------------------------------------------
@@ -395,6 +425,189 @@ class TestNavigationManager(unittest.IsolatedAsyncioTestCase):
             len(executed_waypoints),
             1,
         )
+
+        self.manager.navigate_to_waypoint.assert_awaited_once()
+
+    async def test_cancel_mission_cancels_active_plan(self):
+        plan = self.planner.create_plan(triangular_mission)
+
+        navigation_started = asyncio.Event()
+        cancellation_received = asyncio.Event()
+
+        async def mock_navigation(waypoint):
+            navigation_started.set()
+
+            await self.manager._cancellation_event.wait()
+
+            cancellation_received.set()
+
+        self.manager.navigate_to_waypoint = AsyncMock(
+            side_effect=mock_navigation
+        )
+
+        execution_task = asyncio.create_task(
+            self.manager.execute_plan(plan)
+        )
+
+        await asyncio.wait_for(
+            navigation_started.wait(),
+            timeout=0.5,
+        )
+
+        cancellation_accepted = self.manager.cancel_mission()
+
+        await asyncio.wait_for(
+            execution_task,
+            timeout=0.5,
+        )
+
+        self.assertTrue(cancellation_accepted)
+
+        self.assertTrue(cancellation_received.is_set())
+
+        self.assertEqual(
+            plan.status,
+            MissionStatus.CANCELLED,
+        )
+
+        self.assertEqual(
+            plan.completed_waypoints,
+            0,
+        )
+
+        self.manager.navigate_to_waypoint.assert_awaited_once()
+
+    async def test_cancel_mission_returns_false_without_active_plan(self):
+        cancellation_accepted = self.manager.cancel_mission()
+
+        self.assertFalse(cancellation_accepted)
+
+    async def test_waypoint_hold_stops_when_cancelled(self):
+        plan = self.planner.create_plan(triangular_mission)
+
+        plan.waypoints[0].hold_time_s = 10.0
+
+        navigation_completed = asyncio.Event()
+
+        async def mock_navigation(waypoint):
+            navigation_completed.set()
+
+        self.manager.navigate_to_waypoint = AsyncMock(
+            side_effect=mock_navigation
+        )
+
+        execution_task = asyncio.create_task(
+            self.manager.execute_plan(plan)
+        )
+
+        await asyncio.wait_for(
+            navigation_completed.wait(),
+            timeout=0.5,
+        )
+
+        await asyncio.sleep(0.05)
+
+        cancellation_accepted = self.manager.cancel_mission()
+
+        await asyncio.wait_for(
+            execution_task,
+            timeout=0.5,
+        )
+
+        self.assertTrue(cancellation_accepted)
+
+        self.assertEqual(
+            plan.status,
+            MissionStatus.CANCELLED,
+        )
+
+        self.assertEqual(
+            plan.completed_waypoints,
+            0,
+        )
+
+        self.manager.navigate_to_waypoint.assert_awaited_once()
+
+    async def test_manager_can_execute_multiple_plans_sequentially(self):
+        first_plan = self.planner.create_plan(triangular_mission)
+        second_plan = self.planner.create_plan(triangular_mission)
+
+        self.manager.navigate_to_waypoint = AsyncMock()
+
+        await self.manager.execute_plan(first_plan)
+
+        self.assertEqual(
+            first_plan.status,
+            MissionStatus.COMPLETED,
+        )
+
+        self.assertIsNone(self.manager._active_plan)
+        self.assertFalse(self.manager._cancellation_event.is_set())
+
+        await self.manager.execute_plan(second_plan)
+
+        self.assertEqual(
+            second_plan.status,
+            MissionStatus.COMPLETED,
+        )
+
+        self.assertEqual(
+            first_plan.completed_waypoints,
+            first_plan.total_waypoints,
+        )
+
+        self.assertEqual(
+            second_plan.completed_waypoints,
+            second_plan.total_waypoints,
+        )
+
+        self.assertEqual(
+            self.manager.navigate_to_waypoint.await_count,
+            first_plan.total_waypoints
+            + second_plan.total_waypoints,
+        )
+
+        self.assertIsNone(self.manager._active_plan)
+        self.assertFalse(self.manager._cancellation_event.is_set())
+
+    async def test_external_task_cancellation_cancels_active_plan(self):
+        plan = self.planner.create_plan(triangular_mission)
+
+        navigation_started = asyncio.Event()
+
+        async def mock_navigation(waypoint):
+            navigation_started.set()
+            await asyncio.Event().wait()
+
+        self.manager.navigate_to_waypoint = AsyncMock(
+            side_effect=mock_navigation
+        )
+
+        execution_task = asyncio.create_task(
+            self.manager.execute_plan(plan)
+        )
+
+        await asyncio.wait_for(
+            navigation_started.wait(),
+            timeout=0.5,
+        )
+
+        execution_task.cancel()
+
+        with self.assertRaises(asyncio.CancelledError):
+            await execution_task
+
+        self.assertEqual(
+            plan.status,
+            MissionStatus.CANCELLED,
+        )
+
+        self.assertEqual(
+            plan.completed_waypoints,
+            0,
+        )
+
+        self.assertIsNone(self.manager._active_plan)
 
         self.manager.navigate_to_waypoint.assert_awaited_once()
 

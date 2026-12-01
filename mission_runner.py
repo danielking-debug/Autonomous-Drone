@@ -26,6 +26,7 @@ from controllers.multi_waypoint_test import (
     wait_for_armed,
     monitor_takeoff_stability,
     wait_for_offboard_mode,
+    wait_for_landing_and_disarming,
     recover_and_land,
     postflight_hold_cleanup,
     supervise_flight,
@@ -43,6 +44,7 @@ from navigation.manager import NavigationManager
 # ==========================================
 
 TAKEOFF_TIMEOUT = 40
+
 
 # ==========================================
 # FLIGHT SEQUENCE
@@ -236,6 +238,372 @@ async def flight_sequence(
 
 
 # ==========================================
+# CONNECTION VERIFICATION
+# ==========================================
+
+
+async def confirm_px4_connection(
+    drone,
+    stage,
+):
+    """
+    Verify that PX4 is still reachable before issuing
+    a post-flight command.
+
+    Returns False if the connection is unavailable
+    or cannot be verified.
+    """
+
+    if drone is None:
+
+        print(
+            f"\nCRITICAL: No PX4 connection object "
+            f"available {stage}."
+        )
+
+        return False
+
+    try:
+
+        connected = await drone.is_connected()
+
+    except Exception as error:
+
+        print(
+            f"\nCRITICAL: PX4 connection verification "
+            f"failed {stage}: {error}"
+        )
+
+        return False
+
+    if not connected:
+
+        print(
+            f"\nCRITICAL: PX4 connection lost {stage}."
+        )
+
+        print(
+            "No further flight commands will be sent."
+        )
+
+        print(
+            "Check QGroundControl immediately and "
+            "verify the aircraft's actual state."
+        )
+
+        return False
+
+    return True
+
+
+# ==========================================
+# POST-FLIGHT STATE VERIFICATION
+# ==========================================
+
+
+async def verify_landed_and_disarmed(telemetry):
+    """
+    Independently verify the final aircraft state.
+
+    Returns True only when telemetry confirms both:
+    - LandedState.ON_GROUND
+    - armed == False
+
+    Unknown or unavailable telemetry is treated as unsafe.
+    """
+
+    try:
+
+        armed = await get_armed_state(telemetry)
+
+        landed = await get_landed_state(telemetry)
+
+    except Exception as error:
+
+        print(
+            "\nWARNING: Final landing-state telemetry "
+            f"could not be read: {error}"
+        )
+
+        return False
+
+    print(f"Final armed state: {armed}")
+    print(f"Final landed state: {landed}")
+
+    confirmed = (
+        armed is False
+        and landed == LandedState.ON_GROUND
+    )
+
+    if confirmed:
+
+        print(
+            "\nFinal landing and disarming "
+            "independently confirmed."
+        )
+
+    else:
+
+        print(
+            "\nCRITICAL: Final landing and disarming "
+            "are NOT confirmed."
+        )
+
+    return confirmed
+
+
+# ==========================================
+# POST-FLIGHT SAFETY
+# ==========================================
+
+
+async def postflight_safety_cleanup(
+    drone,
+    action,
+    telemetry,
+):
+    """
+    Perform state-driven post-flight recovery.
+
+    Landing is considered successful only when telemetry
+    confirms the aircraft is on the ground and disarmed.
+
+    Hold cleanup is attempted only after that confirmation.
+    """
+
+    if telemetry is None:
+
+        print(
+            "\nNo telemetry interface available. "
+            "Flight cleanup skipped."
+        )
+
+        return False
+
+    print("\n========================================")
+    print("POST-FLIGHT SAFETY CHECK")
+    print("========================================")
+
+    # 1. Verify the initial connection.
+
+    connected = await confirm_px4_connection(
+        drone,
+        "before vehicle-state inspection",
+    )
+
+    if not connected:
+
+        print(
+            "Vehicle state is UNKNOWN. "
+            "No landing or Hold commands will be sent."
+        )
+
+        return False
+
+    print("PX4 connection confirmed.")
+
+    # 2. Read the initial aircraft state.
+
+    armed_now = None
+    landed_now = None
+    current_mode = None
+
+    try:
+
+        armed_now = await get_armed_state(telemetry)
+
+        landed_now = await get_landed_state(telemetry)
+
+        print(f"Armed: {armed_now}")
+        print(f"Landed state: {landed_now}")
+
+    except Exception as error:
+
+        print(
+            "\nWARNING: Initial vehicle-state telemetry "
+            f"could not be read: {error}"
+        )
+
+    # 3. Determine whether the aircraft is already safe.
+
+    landing_confirmed = (
+        armed_now is False
+        and landed_now == LandedState.ON_GROUND
+    )
+
+    if landing_confirmed:
+
+        print(
+            "\nVehicle already confirmed landed and disarmed."
+        )
+
+    else:
+
+        print(
+            "\nVehicle is not confirmed landed and disarmed."
+        )
+
+        # 4. Inspect flight mode before choosing recovery.
+
+        try:
+
+            current_mode = await get_current_flight_mode(
+                telemetry
+            )
+
+            print(f"Current flight mode: {current_mode}")
+
+        except Exception as error:
+
+            print(
+                "\nWARNING: Current flight mode could "
+                f"not be determined: {error}"
+            )
+
+        # 5. If PX4 is already landing, monitor that procedure.
+        # Otherwise, request recovery and landing.
+
+        if current_mode == FlightMode.LAND:
+
+            print(
+                "\nPX4 is already in LAND mode. "
+                "Monitoring the existing landing procedure."
+            )
+
+            try:
+
+                await wait_for_landing_and_disarming(
+                    telemetry
+                )
+
+            except Exception as error:
+
+                print(
+                    "\nWARNING: Existing landing procedure "
+                    f"did not complete verification: {error}"
+                )
+
+                print(
+                    "Final aircraft state will be checked "
+                    "independently."
+                )
+
+        else:
+
+            connected = await confirm_px4_connection(
+                drone,
+                "before recovery",
+            )
+
+            if not connected:
+
+                print(
+                    "Recovery skipped because PX4 "
+                    "connection is unavailable."
+                )
+
+                return False
+
+            print("\nAttempting recovery and landing...")
+
+            try:
+
+                recovery_result = await recover_and_land(
+                    action,
+                    telemetry,
+                )
+
+                if not recovery_result:
+
+                    print(
+                        "\nWARNING: Recovery helper did not "
+                        "confirm successful landing."
+                    )
+
+            except Exception as error:
+
+                print(
+                    "\nCRITICAL: Recovery procedure failed: "
+                    f"{error}"
+                )
+
+                print(
+                    "Final aircraft state will still be checked."
+                )
+
+        # 6. Independently verify the final state.
+        # Do not trust the recovery helper's return value alone.
+
+        landing_confirmed = (
+            await verify_landed_and_disarmed(telemetry)
+        )
+
+    # 7. Never attempt Hold unless landing and disarming
+    # have been independently confirmed.
+
+    if not landing_confirmed:
+
+        print(
+            "\nCRITICAL: Post-flight Hold cleanup skipped."
+        )
+
+        print(
+            "Aircraft safety state remains unconfirmed. "
+            "Check QGroundControl immediately."
+        )
+
+        return False
+
+    # 8. Recheck connection before Hold cleanup.
+
+    connected = await confirm_px4_connection(
+        drone,
+        "before Hold cleanup",
+    )
+
+    if not connected:
+
+        print(
+            "Landing and disarming are confirmed, "
+            "but Hold cleanup was skipped."
+        )
+
+        return True
+
+    # The existing helper independently checks that the
+    # vehicle is landed and disarmed before requesting Hold.
+
+    try:
+
+        hold_confirmed = await postflight_hold_cleanup(
+            action,
+            telemetry,
+        )
+
+        if not hold_confirmed:
+
+            print(
+                "\nWARNING: Hold mode was not confirmed. "
+                "Landing and disarming remain confirmed."
+            )
+
+    except Exception as error:
+
+        print(
+            "\nWARNING: Post-flight Hold cleanup failed: "
+            f"{error}"
+        )
+
+        print(
+            "Landing and disarming remain independently confirmed."
+        )
+
+    # Return landing/disarming status, not Hold status.
+
+    return True
+
+
+# ==========================================
 # MAIN
 # ==========================================
 
@@ -310,79 +678,34 @@ async def main():
 
     finally:
 
-        # Do not attempt flight cleanup if PX4 was never
-        # discovered and no telemetry interface exists.
-
         if telemetry is not None:
 
-            print("\n========================================")
-            print("POST-FLIGHT SAFETY CHECK")
-            print("========================================")
-
-            armed_now = None
-            landed_now = None
-
             try:
 
-                armed_now = await get_armed_state(telemetry)
-
-                landed_now = await get_landed_state(telemetry)
-
-                print(f"Armed: {armed_now}")
-                print(f"Landed state: {landed_now}")
-
-            except Exception as error:
-
-                print(
-                    "\nWARNING: Cannot determine vehicle state: "
-                    f"{error}"
-                )
-
-                print(
-                    "Vehicle state is UNKNOWN. "
-                    "Check QGroundControl immediately."
-                )
-
-            already_safe = (
-                armed_now is False
-                and landed_now == LandedState.ON_GROUND
-            )
-
-            if already_safe:
-
-                print(
-                    "\nVehicle confirmed landed and disarmed."
-                )
-
-            else:
-
-                print(
-                    "\nWARNING: Vehicle safety state "
-                    "is not fully confirmed."
-                )
-
-                if action is not None:
-
-                    await recover_and_land(
-                        action,
-                        telemetry,
-                    )
-
-            # Hold cleanup is only safe after landing
-            # and disarming have been confirmed.
-
-            try:
-
-                await postflight_hold_cleanup(
+                await postflight_safety_cleanup(
+                    drone,
                     action,
                     telemetry,
                 )
 
+            except asyncio.CancelledError:
+
+                print(
+                    "\nCRITICAL: Post-flight cleanup "
+                    "was cancelled."
+                )
+
+                print(
+                    "Check QGroundControl immediately."
+                )
+
+                raise
+
             except Exception as error:
 
                 print(
-                    "\nWARNING: Post-flight cleanup failed: "
-                    f"{error}"
+                    "\nCRITICAL: Unexpected post-flight "
+                    f"cleanup error: {error}"
                 )
 
                 print(
