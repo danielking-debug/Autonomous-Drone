@@ -1,0 +1,6 @@
+target_distance_m,target_bearing_deg,ground_truth_m,estimated_range_m,absolute_error_m,percentage_error,bearing_deg,bbox,truncated,status,scene_restoration_status
+5.0,-35,5.0,5.00596,0.00596,0.1192,34.9759,"964,369,113,144",False,PASS,RESTORED
+5.0,-20,5.0,4.99482,0.00518,0.1035,20.0354,"795,384,86,125",False,PASS,RESTORED
+5.0,0,5.0,4.9854,0.0146,0.292,0.0,"602,391,76,116",False,PASS,RESTORED
+5.0,20,5.0,4.99482,0.00518,0.1035,-20.0354,"399,384,86,125",False,PASS,RESTORED
+5.0,35,5.0,5.00596,0.00596,0.1192,-34.9759,"203,369,113,144",False,PASS,RESTORED

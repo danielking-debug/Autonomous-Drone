@@ -1,0 +1,5 @@
+target_distance_m,ground_truth_m,estimated_range_m,absolute_error_m,percentage_error,bearing_deg,bbox,truncated,status
+3.0,3.0,2.99619,0.00381,0.127,-29.9606,"238,295,170,240",False,PASS
+5.0,5.0,4.96267,0.03733,0.7466,-30.0147,"275,376,102,135",False,PASS
+7.0,7.0,6.91475,0.08525,1.2179,-29.9762,"291,407,73,95",False,PASS
+9.0,9.0,8.85425,0.14575,1.6194,-30.0093,"299,424,57,73",False,PASS
