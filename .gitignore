@@ -20,3 +20,15 @@ Thumbs.db
 
 # Logs
 *.log
+
+# Local PX4 firmware checkout and build artifacts
+/firmware/
+
+# YOLO training outputs and model checkpoints
+/runs/
+
+# Downloaded pretrained model
+/yolo26n.pt
+
+# Temporary files
+*.tmp
