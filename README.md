@@ -26,9 +26,10 @@ Automou is currently in its simulation, flight-control, and environmental-percep
 | M3 | Single and multiple waypoint navigation | Completed |
 | M4 | Mission execution and flight safety supervision | Completed |
 | M5 | Camera integration and environmental perception | Completed |
-| M6 | Obstacle avoidance and integrated autonomy | In progress |
-| M7 | Hardware-in-the-loop testing | Planned |
-| M8 | Physical drone integration | Future work |
+| M6 | YOLO-based object detection and tracking | Completed |
+| M7 | Obstacle avoidance and integrated autonomy | In progress |
+| M8 | Hardware-in-the-loop testing | Planned |
+| M9 | Physical drone integration | Future work |
 
 ## Technology Stack
 
