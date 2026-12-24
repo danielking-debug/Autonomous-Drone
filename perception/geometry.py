@@ -5,7 +5,9 @@ import math
 from perception.models import CameraCalibration
 
 
+# Known obstacle dimensions in metres.
 RED_CUBE_WIDTH_M = 1.0
+RED_CUBE_HEIGHT_M = 1.0
 BLUE_CYLINDER_RADIUS_M = 0.35
 
 
@@ -38,6 +40,26 @@ def estimate_optical_axis_depth(
         raise ValueError("real_width_m must be positive.")
 
     return calibration.fx * real_width_m / pixel_width
+
+
+def estimate_vertical_depth(
+    pixel_height,
+    real_height_m,
+    calibration,
+):
+    """Estimate optical-axis depth using Z = f_y H/h."""
+
+    if pixel_height <= 0:
+        raise ValueError("pixel_height must be positive.")
+
+    if real_height_m <= 0:
+        raise ValueError("real_height_m must be positive.")
+
+    return (
+        calibration.fy
+        * real_height_m
+        / pixel_height
+    )
 
 
 def estimate_cylinder_horizontal_range(
