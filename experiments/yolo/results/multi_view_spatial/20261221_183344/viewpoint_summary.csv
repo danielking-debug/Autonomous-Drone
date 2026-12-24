@@ -1,0 +1,16 @@
+viewpoint,series,nominal_distance_m,yaw_deg,colour,expected_frames,detected_frames,valid_frames,truncated_frames,detection_rate,bearing_mae_deg,distance_mae_m,distance_bias_m,distance_rmse_m
+B,distance_and_angle,4.4,-51.3,red_cube,30,30,30,0,1.0,0.2304831939773635,0.3213067799975078,-0.3213067799975078,0.3213067799975078
+B,distance_and_angle,4.4,-51.3,blue_cylinder,30,0,0,0,0.0,,,,
+B,distance_and_angle,4.4,-51.3,green_wall,30,30,30,0,1.0,16.021156687582277,,,
+C,distance,3.2,-51.3,red_cube,30,30,30,0,1.0,0.5464701166590089,0.34770067165869767,-0.34770067165869767,0.34770067165869767
+C,distance,3.2,-51.3,blue_cylinder,30,0,0,0,0.0,,,,
+C,distance,3.2,-51.3,green_wall,30,0,0,0,0.0,,,,
+D,distance,2.0,-51.3,red_cube,30,30,30,0,1.0,1.0095449052924153,0.3577348381093186,-0.3577348381093186,0.3577348381093186
+D,distance,2.0,-51.3,blue_cylinder,30,0,0,0,0.0,,,,
+D,distance,2.0,-51.3,green_wall,30,0,0,0,0.0,,,,
+E,angle,4.4,-41.3,red_cube,30,30,30,0,1.0,0.10980831215903208,0.2813230196573513,-0.2813230196573513,0.2813230196573513
+E,angle,4.4,-41.3,blue_cylinder,30,0,0,0,0.0,,,,
+E,angle,4.4,-41.3,green_wall,30,30,30,0,1.0,11.599457228235678,,,
+F,angle,4.4,-61.3,red_cube,30,30,30,0,1.0,0.4403060652387296,0.3659074863686893,-0.3659074863686893,0.3659074863686893
+F,angle,4.4,-61.3,blue_cylinder,30,0,0,0,0.0,,,,
+F,angle,4.4,-61.3,green_wall,30,0,0,0,0.0,,,,

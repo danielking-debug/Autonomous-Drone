@@ -1,0 +1,12 @@
+path: experiments/yolo/dataset_generation/dataset_scale_augmented
+
+train: images/train
+val: images/val
+test: images/test
+
+nc: 3
+
+names:
+  0: red_cube
+  1: blue_cylinder
+  2: green_wall
