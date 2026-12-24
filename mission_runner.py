@@ -32,11 +32,23 @@ from controllers.multi_waypoint_test import (
     supervise_flight,
 )
 
-from missions.examples.triangular_mission import triangular_mission
+from missions.examples.green_wall_avoidance import (
+    green_wall_avoidance_mission,
+)
+
 from missions.planner import MissionPlanner
-from missions.models import MissionStatus
+from missions.models import MissionStatus, Waypoint
 
 from navigation.manager import NavigationManager
+
+from navigation.obstacle_avoidance import (
+    GREEN_WALL,
+    RectangularObstacle,
+)
+
+from navigation.obstacle_aware_planner import (
+    ObstacleAwarePlanner,
+)
 
 
 # ==========================================
@@ -139,7 +151,87 @@ async def flight_sequence(
     print(f"Down:  {position.down_m:.2f} m")
     print(f"Yaw:   {yaw:.2f} degrees")
 
-    # 7. Send initial position setpoint before Offboard.
+    # 7. Generate an obstacle-aware execution plan.
+    # This happens BEFORE Offboard activation.
+
+    print("\n========================================")
+    print("GENERATING OBSTACLE-AWARE ROUTE")
+    print("========================================")
+
+    # Convert the actual airborne position into mission-local
+    # North-East-Altitude coordinates.
+
+    start = Waypoint(
+        north_m=position.north_m - origin_north,
+        east_m=position.east_m - origin_east,
+        altitude_m=origin_down - position.down_m,
+        yaw_deg=yaw,
+    )
+
+    # Convert the known Gazebo world obstacle coordinates
+    # into the mission-local coordinate frame.
+
+    local_obstacle = RectangularObstacle(
+        name=GREEN_WALL.name,
+        center_north_m=(
+            GREEN_WALL.center_north_m - origin_north
+        ),
+        center_east_m=(
+            GREEN_WALL.center_east_m - origin_east
+        ),
+        half_width_north_m=(
+            GREEN_WALL.half_width_north_m
+        ),
+        half_width_east_m=(
+            GREEN_WALL.half_width_east_m
+        ),
+    )
+
+    print(
+        f"Obstacle: {local_obstacle.name}"
+    )
+
+    print(
+        f"Local obstacle centre: "
+        f"North={local_obstacle.center_north_m:.2f} m, "
+        f"East={local_obstacle.center_east_m:.2f} m"
+    )
+
+    obstacle_planner = ObstacleAwarePlanner()
+
+    avoidance_plan = obstacle_planner.create_plan(
+        execution_plan=plan,
+        start=start,
+        obstacle=local_obstacle,
+        safety_margin_m=1.0,
+    )
+
+    # Preserve the original ExecutionPlan object so that
+    # mission status and progress tracking remain consistent.
+
+    plan.waypoints = avoidance_plan.waypoints
+
+    print("\nGenerated avoidance route:")
+
+    for index, waypoint in enumerate(
+        plan.waypoints,
+        start=1,
+    ):
+        print(
+            f"{index}: "
+            f"North={waypoint.north_m:.2f} m, "
+            f"East={waypoint.east_m:.2f} m, "
+            f"Altitude={waypoint.altitude_m:.2f} m"
+        )
+
+    print("\nOriginal destination count: 1")
+
+    print(
+        f"Generated execution waypoints: "
+        f"{plan.total_waypoints}"
+    )
+
+    # 8. Send initial position setpoint before Offboard.
 
     initial_position = PositionNedYaw(
         north_m=position.north_m,
@@ -152,7 +244,7 @@ async def flight_sequence(
         initial_position
     )
 
-    # 8. Start Offboard.
+    # 9. Start Offboard.
 
     print("\nStarting Offboard mode...")
 
@@ -176,7 +268,7 @@ async def flight_sequence(
 
     print("Offboard mode confirmed!")
 
-    # 9. Initialize navigation manager.
+    # 10. Initialize navigation manager.
 
     navigation = NavigationManager(
         telemetry=telemetry,
@@ -186,7 +278,7 @@ async def flight_sequence(
         origin_down=origin_down,
     )
 
-    # 10. Execute the mission.
+    # 11. Execute the mission.
 
     print("\n========================================")
     print("STARTING MISSION NAVIGATION")
@@ -194,7 +286,7 @@ async def flight_sequence(
 
     await navigation.execute_plan(plan)
 
-    # 11. Verify mission lifecycle state.
+    # 12. Verify mission lifecycle state.
 
     if plan.status != MissionStatus.COMPLETED:
 
@@ -211,7 +303,7 @@ async def flight_sequence(
     print(f"Total waypoints: {plan.total_waypoints}")
     print(f"Mission progress: {plan.progress:.1f}%")
 
-    # 12. Land.
+    # 13. Land.
 
     landing_success = await recover_and_land(
         action,
@@ -624,7 +716,7 @@ async def main():
     planner = MissionPlanner()
 
     plan = planner.create_plan(
-        triangular_mission
+        green_wall_avoidance_mission
     )
 
     print(f"Mission: {plan.mission_name}")
